@@ -1,0 +1,432 @@
+/* =====================================================================
+   TreeMapper home page (js/home.js). A page of its own, shown before the workspace: the
+   workspace is hidden from the first paint (html.tm-home, set in the <head>) and comes in
+   only through the transition when something is opened.
+
+   Composition (a window of 1180 x 640 px or more): one fixed view. At the top of the page a
+   centred headline and launcher sit over the reverse transcriptase figure, which rises from the
+   bottom of the window like a dome; the two side panels peek in at the bottom corners. Scrolling
+   (about three quarters of a window, .th-run) does not move the page: the headline and launcher
+   become smaller and move up, the figure moves up under them, opens and grows its rings, and the
+   examples and recent sessions come in from below, beside it, as the workspace has its layers
+   panel and legend either side of the canvas. Smaller windows (and phones) have the same parts
+   in the page's flow. The figure lives in a fixed layer (#thFigure) so the same element can fly
+   into the workspace. Behind everything: a slowly drifting light (#thAurora), and faint traces
+   with sparks running along them (#thTraces, #thSparks).
+   Tokens come from pro.css (--text, --muted, --accent, --pro-font ...); light and dark are
+   designed together. 8 px grid; radii 10 / 14 / 20.
+   ===================================================================== */
+html.pro {
+  --th-bg: #EDF2F2; --th-ink: #0D1519;
+  --th-panel: rgba(255, 255, 255, .90); --th-panel-solid: #FFFFFF; --th-panel-2: #F4F7F7;
+  --th-line: rgba(13, 32, 38, .10); --th-line-strong: rgba(13, 32, 38, .18);
+  --th-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 24px 48px -28px rgba(10, 40, 46, .35), 0 2px 6px -2px rgba(10, 40, 46, .10);
+  --th-grid: rgba(13, 32, 38, .07);
+  --th-glow: rgba(11, 130, 118, .22);
+  --th-accent-ink: #0B7A6F;
+  --th-chip: rgba(13, 32, 38, .05);
+  --th-spot: rgba(11, 130, 118, .45);
+  --th-muted: #5E6B72; --th-accent: #0B8276;   /* (pro.css's --muted and --accent, as the home page's own tokens that can ease) */
+}
+html.pro .tm-home { display: none; }
+html.pro[data-theme="dark"] {
+  --th-bg: #04070A; --th-ink: #EEF3F5;
+  --th-panel: rgba(12, 17, 22, .86); --th-panel-solid: #0C1116; --th-panel-2: #121921;
+  --th-line: rgba(255, 255, 255, .08); --th-line-strong: rgba(255, 255, 255, .16);
+  --th-shadow: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 30px 60px -30px rgba(0, 0, 0, .9);
+  --th-grid: rgba(255, 255, 255, .045);
+  --th-glow: rgba(45, 212, 191, .16);
+  --th-accent-ink: #5EEAD4;
+  --th-chip: rgba(255, 255, 255, .05);
+  --th-spot: rgba(45, 212, 191, .55);
+  --th-muted: #95A3AB; --th-accent: #2DD4BF;
+}
+
+/* ---------- the page and the workspace behind it ---------- */
+html.pro.tm-home, html.pro.tm-home body { height: auto; min-height: 100%; }
+html.pro.tm-home body { overflow-x: hidden; overflow-y: auto; background: var(--th-bg, #04070A); }
+html.pro.tm-home .tm-home { display: block; }
+/* the workspace: laid out at the window's size (so a session renders behind the page) but not shown */
+/* (fixed and isolated always, so nothing about its box or layers changes when the page goes:
+   a change there made Safari paint the whole drawing again, a blank moment at the end) */
+html.pro .pro-app { position: fixed; inset: 0; isolation: isolate; }
+html.pro.tm-home .pro-app { visibility: hidden; pointer-events: none; }
+html.pro.tm-home.tm-moving .pro-app { visibility: visible; }
+/* the workspace's own background, under its panels (a layer, so it can fade in) */
+html.pro .pro-app::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--pro-aurora), var(--pro-bg); }
+html.pro.tm-home .pro-app::before { opacity: 0; }
+html.pro.tm-home.tm-moving .pro-app::before { opacity: 1; transition: opacity calc(var(--th-slow, 1) * .45s) ease-in-out; }   /* (as the page's own light fades, so there is no dark gap) */
+html.pro.tm-home.tm-moving.tm-out .pro-app::before { opacity: 0; }
+
+.tm-home {
+  /* (the workspace's tokens, through the home page's own: they ease when the theme changes) */
+  --muted: var(--th-muted); --accent: var(--th-accent); --panel: var(--th-panel-solid); --text: var(--th-ink);
+  position: relative; color: var(--th-ink);   /* (no background of its own: the body has it, and the layers below sit under it) */
+  font: 15px/1.5 var(--pro-font); -webkit-font-smoothing: antialiased; letter-spacing: -0.005em;
+}
+/* (--th-slow on <html> slows every part of the transition alike, for checking it frame by frame) */
+/* layers (no stacking context on .tm-home, so the figure can fly above the workspace): the light,
+   the traces, the grid and the figure below the page (negative), the page, the workspace after
+   it, the flying figure above everything (60) */
+.tm-home button { font: inherit; color: inherit; }
+.th-aurora, .th-traces, .th-sparks { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; }
+.th-aurora { z-index: -4; }
+.th-traces { z-index: -3; }
+.th-sparks { z-index: -3; }
+.th-grid {   /* a fine dot grid, painted once with the page */
+  position: fixed; inset: 0; z-index: -2; pointer-events: none;
+  background: radial-gradient(var(--th-grid) 1px, transparent 1.3px) 0 0 / 24px 24px;
+}
+
+/* ---------- the figure (fixed layer; js/home.js places, turns and flies it) ---------- */
+.th-figure { position: fixed; left: 0; top: 0; z-index: -1; pointer-events: none; border-radius: 50%; transform-origin: 0 0; will-change: transform; }
+.th-figure canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.th-figure #thFigPulse { width: auto; height: auto; }   /* (sized and placed by js/home.js: the tree's disc only) */
+.th-figure::before {   /* a soft light under the figure, in the dark theme (as far out as the rings shown: --th-plate) */
+  content: ""; position: absolute; inset: calc(50% - var(--th-plate, 1) * 32%); border-radius: 50%;
+  background: radial-gradient(closest-side, var(--th-glow), transparent 72%); transform: scale(1.6);
+  transition: opacity .5s ease; opacity: .8;
+}
+/* on the light page the figure sits on a lit plate, so its colours stay crisp and deep (both are
+   always there and fade in and out with the theme) */
+.th-plate { position: absolute; inset: calc(50% - var(--th-plate, 1) * 52%); border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .5s ease;
+  background: radial-gradient(closest-side, rgba(255, 255, 255, .96) 0%, rgba(255, 255, 255, .9) 70%, rgba(255, 255, 255, .4) 88%, rgba(255, 255, 255, 0) 100%); }
+html.pro:not([data-theme="dark"]) .th-plate { opacity: 1; }
+html.pro:not([data-theme="dark"]) .th-figure::before { opacity: 0; }
+.th-figure.th-wait::after, .th-fly.th-wait::after {   /* waiting for a session at the end of the flight: a slow breath of light */
+  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 0 1.5px rgba(45, 212, 191, .3), 0 0 70px 8px rgba(45, 212, 191, .22);
+  animation: th-breathe 1.6s ease-in-out infinite;
+}
+.th-fly.th-wait::after { border-radius: inherit; }
+@keyframes th-breathe { 0%, 100% { opacity: .25; transform: scale(.98); } 50% { opacity: 1; transform: scale(1.02); } }
+html.pro.tm-moving .th-figure { z-index: 60; }   /* above the workspace while it flies */
+.tm-home.th-over-figure { cursor: pointer; }
+html.pro[data-theme="dark"] .tm-home.th-over-figure .th-figure::before { opacity: 1; }   /* (the light under it brightens; no filter on so large a layer) */
+
+/* the mock example's picture, flying from its card to the workspace's canvas (js/home.js) */
+.th-fly { position: fixed; left: 0; top: 0; z-index: 60; overflow: hidden; transform-origin: 0 0; pointer-events: none; border-radius: 12px; background: var(--th-panel-solid); will-change: transform; }
+.th-fly img { position: absolute; left: 0; top: 0; display: block; max-width: none; transform-origin: 0 0; will-change: transform; }
+
+/* ---------- top bar ---------- */
+.th-top {
+  position: relative; height: 64px; display: flex; align-items: center; gap: 12px;
+  padding: 0 28px; max-width: 1600px; margin: 0 auto; z-index: 2;
+}
+.th-brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 17px; letter-spacing: -0.02em; }
+.th-brand .pro-logo { width: 32px; height: 32px; border-radius: 10px; }
+.th-ver { font: 500 11.5px/1 var(--pro-mono); color: var(--muted); padding: 5px 8px; border: 1px solid var(--th-line); border-radius: 7px; background: var(--th-chip); font-variant-numeric: tabular-nums; }
+.th-top-nav { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.th-navlink {
+  height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: none; cursor: pointer; gap: 7px;
+  font-weight: 500 !important; font-size: 13.5px !important; color: var(--muted) !important; text-decoration: none; display: inline-flex; align-items: center;
+}
+.th-navlink:hover { color: var(--th-ink) !important; background: var(--th-chip); }
+.th-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; font: 600 11px/18px var(--pro-mono); text-align: center; color: var(--th-accent-ink); background: rgba(20, 184, 166, .14); font-variant-numeric: tabular-nums; }
+.th-count[hidden] { display: none; }
+.th-theme { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--th-line); background: var(--th-panel); display: grid; place-items: center; cursor: pointer; color: var(--muted) !important; margin-left: 6px; }
+.th-theme:hover { color: var(--th-ink) !important; border-color: var(--th-line-strong); }
+.th-theme .th-sun { display: none; }
+html.pro[data-theme="dark"] .th-theme .th-sun { display: block; }
+html.pro[data-theme="dark"] .th-theme .th-moon { display: none; }
+
+/* ---------- hero ---------- */
+.th-hero { position: relative; text-align: center; padding: 20px 24px 0; max-width: 1100px; margin: 0 auto; z-index: 1; }
+.th-hero > * { transform-origin: 50% 0; }
+.th-eyebrow { display: inline-flex; align-items: center; gap: 8px; font: 500 12.5px/1 var(--pro-font); color: var(--muted); padding: 7px 12px 7px 8px; border-radius: 99px; border: 1px solid var(--th-line); background: var(--th-panel); box-shadow: var(--th-shadow); }
+.th-eyebrow i { width: 18px; height: 18px; border-radius: 6px; display: grid; place-items: center; background: rgba(20, 184, 166, .14); color: var(--th-accent-ink); font-style: normal; }
+.th-title {
+  margin: 20px 0 0; font-weight: 700; font-size: clamp(40px, 5.2vw, 78px); line-height: .98; letter-spacing: -0.048em;
+  text-wrap: balance;
+}
+.th-title .th-t2 {
+  background: linear-gradient(96deg, #10B981 0%, #14B8A6 30%, #0EA5E9 62%, #6366F1 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  padding-bottom: .08em;   /* (the descender of "y" inside the clip) */
+}
+html.pro[data-theme="dark"] .th-title .th-t2 { background-image: linear-gradient(96deg, #34D399 0%, #2DD4BF 30%, #38BDF8 64%, #818CF8 100%); }
+.th-ex-sub, .th-rings li, .th-src { text-wrap: pretty; }
+.th-lead { margin: 18px auto 0; max-width: 800px; font-size: 17px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+.th-lead b { color: var(--th-ink); font-weight: 600; }
+
+/* the launcher: one bar to drop or open, then the other ways in */
+.th-launchgroup { margin: 24px auto 0; width: max-content; max-width: 100%; }
+.th-launch {
+  margin: 0 auto; width: min(780px, 100%); display: flex; align-items: center; gap: 14px; text-align: left;
+  padding: 10px; border-radius: 20px; background: var(--th-panel); border: 1px solid var(--th-line-strong);
+  box-shadow: var(--th-shadow); transition: box-shadow .2s ease, border-color .2s ease;
+}
+.th-launch-ico { width: 48px; height: 48px; flex: none; border-radius: 14px; display: grid; place-items: center; color: var(--th-accent-ink); background: rgba(20, 184, 166, .12); border: 1px dashed rgba(20, 184, 166, .55); }
+.th-launch-text { flex: 1; min-width: 0; }
+.th-launch-text b { display: block; font-size: 15.5px; font-weight: 600; letter-spacing: -0.01em; }
+.th-launch-text > span { display: block; font-size: 13.5px; color: var(--muted); }
+.th-open { height: 48px !important; padding: 0 20px !important; font-size: 15px !important; border-radius: 13px !important; gap: 8px; }
+.tm-home.th-dragging .th-launch { border-color: var(--accent); box-shadow: var(--th-shadow), 0 0 0 6px rgba(20, 184, 166, .22); }
+.th-ways { margin: 12px auto 0; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.th-way {
+  height: 38px; padding: 0 14px 0 11px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  border-radius: 11px; border: 1px solid var(--th-line); background: var(--th-panel); box-shadow: var(--th-shadow);
+  font-size: 13.5px !important; font-weight: 550 !important; color: var(--th-ink) !important; transition: border-color .15s ease, transform .15s ease;
+}
+.th-way .pro-ico { color: var(--th-accent-ink); }
+.th-way:hover { border-color: var(--th-line-strong); transform: translateY(-1px); }
+/* "Empty workspace": a translucent accent, an active choice beside the others (not greyed out) */
+.th-way-quiet { background: rgba(20, 184, 166, .10); border-color: rgba(20, 184, 166, .38); box-shadow: none; color: var(--th-accent-ink) !important; }
+.th-way-quiet .pro-ico { color: var(--th-accent-ink); }
+.th-way-quiet:hover { border-color: rgba(20, 184, 166, .6); background: rgba(20, 184, 166, .16); }
+html.pro[data-theme="dark"] .th-way-quiet { background: rgba(45, 212, 191, .10); border-color: rgba(45, 212, 191, .34); }
+html.pro[data-theme="dark"] .th-way-quiet:hover { background: rgba(45, 212, 191, .16); border-color: rgba(45, 212, 191, .55); }
+.th-phone-only { display: none; }
+.th-error { margin: 14px auto 0; max-width: 640px; font-size: 13.5px; color: #D93036; min-height: 0; }
+html.pro[data-theme="dark"] .th-error { color: #FF8A8E; }
+.th-error:empty { display: none; }
+
+/* ---------- the notes beside the headline (wide windows, the end of the scroll; js/home.js) ---------- */
+.th-side { display: none; }
+@media (min-width: 1180px) and (min-height: 640px) {
+  .th-side:not([hidden]) { display: grid; position: absolute; z-index: 1; grid-template-columns: 36px 1fr; gap: 12px; align-items: center; padding: 14px 16px; box-sizing: border-box;
+    background: var(--th-panel); border: 1px solid var(--th-line); border-radius: 16px; box-shadow: var(--th-shadow); will-change: transform; }
+  .th-side-ico { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--th-accent-ink); background: rgba(20, 184, 166, .12); }
+  .th-side b { display: block; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+  .th-side span > span { display: block; font-size: 12.5px; color: var(--muted); line-height: 1.45; margin-top: 2px; text-wrap: pretty; }
+}
+html.pro.tm-away .tm-home .th-side { opacity: 0 !important; }
+
+/* ---------- panels ---------- */
+.th-panel { background: var(--th-panel); border: 1px solid var(--th-line); border-radius: 20px; box-shadow: var(--th-shadow); padding: 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; transition: box-shadow .35s ease, border-color .35s ease; }
+.th-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; outline: none; }
+/* a panel the top bar pointed at: a short ring of light (js/home.js) */
+.th-panel.th-spot { border-color: var(--th-spot); box-shadow: var(--th-shadow), 0 0 0 4px rgba(20, 184, 166, .16); }
+.th-h2 { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 600 11.5px/1 var(--pro-font); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.th-h2 .th-mini { text-transform: none; letter-spacing: 0; }
+.th-mini { border: 0; background: none; cursor: pointer; font-size: 12.5px !important; font-weight: 500 !important; color: var(--muted) !important; padding: 2px 4px; border-radius: 6px; }
+.th-mini:hover { color: var(--th-ink) !important; }
+
+/* example: the RT figure's own card (it captions the figure beside it; no second picture) */
+.th-ex-title { font-size: 17px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; }
+.th-ex-sub { font-size: 13px; color: var(--muted); line-height: 1.45; margin-top: 4px; }
+.th-tag { flex: none; font: 600 10.5px/1 var(--pro-font); letter-spacing: .06em; text-transform: uppercase; padding: 5px 7px; border-radius: 6px; color: var(--th-accent-ink); background: rgba(20, 184, 166, .12); }
+.th-tag-mock { color: #B45309; background: rgba(245, 158, 11, .14); }
+html.pro[data-theme="dark"] .th-tag-mock { color: #FBBF24; }
+.th-fams { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.th-fams li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; font-size: 13px; }
+.th-fams li span { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.th-fams li i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.th-fams li em { font-style: normal; font: 500 12.5px/1 var(--pro-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.th-fams li u { grid-column: 1 / -1; height: 4px; border-radius: 99px; background: var(--th-chip); position: relative; overflow: hidden; text-decoration: none; }
+.th-fams li u::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--w); background: var(--c); border-radius: 99px; }
+.th-fams li.th-fam-more { color: var(--muted); }
+.th-rings { margin: 0; padding: 12px 0 0; border-top: 1px solid var(--th-line); display: grid; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.th-rings b { color: var(--th-ink); font-weight: 600; font-size: 12px; letter-spacing: .02em; }
+.th-rings ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+/* each ring: its name, then a strip of its own cells (the ring unrolled) filling the card's width */
+.th-rings li { display: grid; grid-template-columns: minmax(0, 1fr) 44%; gap: 14px; align-items: center; line-height: 1.35; }
+.th-rings canvas { order: 2; width: 100%; height: 16px; border-radius: 4px; display: block; box-shadow: 0 0 0 1px var(--th-line); }
+.th-src { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 0; }
+.th-src a { color: var(--muted); text-decoration: underline; text-decoration-color: var(--th-line-strong); text-underline-offset: 2px; }
+.th-src a:hover { color: var(--th-ink); }
+.th-src a.th-nb { white-space: nowrap; }
+.th-ex-actions { display: flex; gap: 8px; align-items: center; }
+.th-ex-actions .pro-btn { gap: 7px; flex: 1; justify-content: center; height: 38px; font-size: 14px; }
+
+/* example: the mock dataset, shown as the workspace's canvas in a window */
+.th-mock { display: flex; flex-direction: column; gap: 12px; cursor: pointer; text-align: left; border: 0; background: none; padding: 0; width: 100%; }
+.th-win { display: block; width: 100%; box-sizing: border-box; border-radius: 12px; overflow: hidden; border: 1px solid var(--th-line-strong); background: var(--th-panel-solid); box-shadow: 0 18px 36px -22px rgba(0, 0, 0, .55); transition: transform .2s ease, box-shadow .2s ease; }
+.th-mock:hover .th-win, .th-mock:focus-visible .th-win { transform: translateY(-2px); box-shadow: 0 26px 44px -22px rgba(0, 0, 0, .6); }
+.th-win-bar { height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: 1px solid var(--th-line); font: 500 11px/1 var(--pro-mono); color: var(--muted); background: var(--th-panel-2); }
+.th-win-bar i { width: 9px; height: 9px; border-radius: 50%; background: #FF5F57; flex: none; }
+.th-win-bar i + i { background: #FEBC2E; } .th-win-bar i + i + i { background: #28C840; margin-right: 6px; }
+.th-win-crop { display: block; position: relative; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; }
+/* the drawing as the workspace shows it (cut to the frame's 16:10, js/home.js reads where from
+   data-crop): covering the frame from its top left (the tree kept), whatever the frame's height */
+.th-win img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; max-width: none; object-fit: cover; object-position: 0 0; }
+.th-win .th-dark-img { opacity: 0; }
+html.pro[data-theme="dark"] .th-win .th-dark-img { opacity: 1; }
+html.pro[data-theme="dark"] .th-win .th-light-img { opacity: 0; }
+.th-mock.th-flying .th-win-crop img { visibility: hidden; }
+
+/* recent sessions */
+.th-recent { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 2px; overflow: auto; min-height: 0; }
+.th-recent li { position: relative; }
+.th-rec {
+  width: 100%; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 9px 34px 9px 8px;
+  border: 0; border-radius: 12px; background: none; cursor: pointer; text-align: left;
+}
+.th-rec:hover, .th-rec:focus-visible { background: var(--th-chip); }
+.th-rec-ico { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--th-chip); border: 1px solid var(--th-line); color: var(--muted); }
+.th-rec-ico svg { width: 22px; height: 22px; }
+.th-rec-main { min-width: 0; }
+.th-rec-main b { display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-rec-main span { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.th-rec-when { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.th-rec-x { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; border: 0; border-radius: 7px; background: none; color: var(--muted) !important; display: grid; place-items: center; cursor: pointer; opacity: 0; }
+.th-recent li:hover .th-rec-x, .th-rec-x:focus-visible { opacity: 1; }
+.th-rec-x:hover { background: var(--th-chip); color: var(--th-ink) !important; }
+.th-empty[hidden] { display: none; }
+.th-empty { display: grid; grid-template-columns: 36px 1fr; gap: 12px; align-items: center; padding: 8px; margin: 0; border-radius: 12px; border: 1px dashed var(--th-line-strong); font-size: 13px; color: var(--muted); }
+.th-empty span:first-child { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--th-chip); }
+.th-foot { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 14px; padding: 2px 4px; }
+.th-foot a, .th-foot button { color: var(--muted) !important; text-decoration: none; border: 0; background: none; padding: 0; cursor: pointer; font-size: 12.5px !important; }
+.th-foot a:hover, .th-foot button:hover { color: var(--th-ink) !important; }
+.th-foot a.th-me { color: var(--th-accent-ink) !important; }
+
+/* focus */
+.tm-home :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- smaller windows: the parts in the page's flow ---------- */
+.th-slot { display: block; width: min(760px, calc(100vw - 32px)); aspect-ratio: 1; margin: 28px auto 0; }
+.th-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 1100px; margin: 8px auto 0; padding: 0 24px 28px; align-items: start; }
+
+/* ---------- one window: the view stays, the scroll drives it (js/home.js) ---------- */
+@media (min-width: 1180px) and (min-height: 640px) {
+  .th-view { position: fixed; inset: 0; overflow: hidden; }
+  .th-run { height: calc(100vh + 75vh); }   /* (the scroll room: about three quarters of a window) */
+  .th-slot { display: none; }
+  /* (the columns' own frame, the whole view: it is also their containing block when it moves) */
+  .th-cols { display: block; position: absolute; inset: 0; max-width: none; margin: 0; padding: 0; pointer-events: none; z-index: 2; }   /* (above the hero, whose box reaches under the panels beside the headline) */
+  .th-col { pointer-events: auto; }
+  .th-hero > *, .th-col { will-change: transform; }
+  .th-left, .th-right { position: absolute; top: 80px; width: 344px; }
+  .th-left { left: 28px; }
+  .th-right { right: 28px; }
+  .th-right #thRecentPanel { min-height: 0; flex: 0 1 auto; }
+  /* (the mock example's window as wide as its card and 158 px high: the owner's chosen height) */
+  .th-right .th-win-crop { aspect-ratio: auto; height: 158px; }
+  /* (the recent sessions keep one height, two rows; a longer list scrolls inside the card) */
+  /* (the footer line close under the recent sessions; the RT card a little tighter, so that card,
+     the footer and the notes beside the hero fit a 945 px window together) */
+  .th-right { gap: 8px; } .th-right > .th-panel + .th-panel { margin-top: 8px; }
+  /* (--g, set by js/home.js, grows the RT card's parts to the card's height: 0 is its own height) */
+  .th-left > .th-panel { --g: 0; gap: calc(10px + var(--g) * 10px); padding: calc(16px + var(--g) * 6px) 18px; box-sizing: border-box; }
+  .th-left .th-fams { gap: calc(3px + var(--g) * 7px); }
+  .th-left .th-fams li u { height: calc(4px + var(--g) * 2px); }
+  .th-left .th-rings { gap: calc(6px + var(--g) * 6px); padding-top: calc(12px + var(--g) * 6px); }
+  .th-left .th-rings ol { gap: calc(2px + var(--g) * 8px); }
+  .th-left .th-rings canvas { height: calc(16px + var(--g) * 8px); }
+  .th-left .th-ex-actions .pro-btn { height: calc(38px + var(--g) * 6px); }
+  .th-right #thRecentPanel { height: 172px; box-sizing: border-box; flex: none; }   /* (js/home.js sets it to end level with the RT card) */
+  .th-right #thRecentPanel .th-recent { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  /* (more than two: the list scrolls, its last visible row fading out to say so) */
+  .th-right #thRecentPanel .th-recent.th-more { -webkit-mask-image: linear-gradient(#000 calc(100% - 22px), transparent); mask-image: linear-gradient(#000 calc(100% - 22px), transparent); padding-bottom: 14px; }
+  .th-right #thRecentPanel .th-recent:empty { display: none; }
+  .th-right #thRecentPanel .th-empty { flex: 1 1 auto; }   /* (with nothing listed, the note fills the card) */
+}
+@media (min-width: 1180px) and (max-width: 1360px) and (min-height: 640px) {
+  .th-left, .th-right { width: 312px; }
+  .th-left { left: 20px; } .th-right { right: 20px; }
+}
+
+@media (max-width: 720px) {
+  .th-top { height: 56px; padding: 0 16px; }
+  .th-navlink { display: none; }
+  .th-hero { padding: 18px 16px 0; }
+  .th-eyebrow { font-size: 12px; }
+  .th-eb-more { display: none; }
+  .th-phone-only { display: inline; }
+  .th-title { font-size: 35px; margin-top: 16px; letter-spacing: -0.045em; }
+  .th-lead { font-size: 15.5px; margin-top: 14px; }
+  .th-launchgroup { width: auto; margin-top: 22px; }
+  .th-launch { flex-wrap: wrap; padding: 12px; gap: 12px; }
+  .th-launch-ico { width: 40px; height: 40px; }
+  .th-open { width: 100%; justify-content: center; }
+  .th-ways { display: grid; grid-template-columns: 1fr 1fr; }
+  .th-way { justify-content: center; }
+  .th-slot { margin-top: 16px; }
+  .th-cols { grid-template-columns: 1fr; padding: 0 16px 20px; gap: 16px; }
+  .th-panel { padding: 16px; border-radius: 18px; }
+}
+
+/* ---------- leaving / arriving (js/home.js sets the classes; ~0.7 s, ease-in-out) ---------- */
+/* the order (js/home.js sets the delays): opening, the page goes first and the panels follow;
+   going home, the panels go first and the page follows. The hero's parts and the side columns
+   are moved by the scroll (inline transforms), so leaving moves their wrappers. */
+html.pro.tm-moving .tm-home .th-top, html.pro.tm-moving .tm-home .th-hero, html.pro.tm-moving .tm-home .th-cols, html.pro.tm-moving .tm-home .th-slot, html.pro.tm-moving .th-aurora, html.pro.tm-moving .th-grid, html.pro.tm-moving .th-traces, html.pro.tm-moving .th-sparks {
+  transition: transform calc(var(--th-slow, 1) * .48s) cubic-bezier(.65, 0, .35, 1) calc(var(--th-slow, 1) * var(--th-home-delay, 0s)),
+              opacity calc(var(--th-slow, 1) * .4s) cubic-bezier(.65, 0, .35, 1) calc(var(--th-slow, 1) * var(--th-home-delay, 0s));
+}
+html.pro.tm-away .tm-home .th-top { transform: translateY(-40px); opacity: 0; }
+html.pro.tm-away .tm-home .th-hero { transform: translateY(-60px); opacity: 0; }
+html.pro.tm-away .tm-home .th-cols { transform: translateY(60px); opacity: 0; }
+html.pro.tm-bgaway .th-aurora, html.pro.tm-bgaway .th-grid, html.pro.tm-bgaway .th-traces, html.pro.tm-bgaway .th-sparks { opacity: 0; }
+html.pro.tm-away .tm-home { pointer-events: none; }
+/* the workspace's panels come in from their edges */
+html.pro.tm-moving .pro-topbar, html.pro.tm-moving .sidepanel, html.pro.tm-moving .pro-legend-panel, html.pro.tm-moving .pro-statusbar, html.pro.tm-moving .pro-center {
+  transition: transform calc(var(--th-slow, 1) * .52s) cubic-bezier(.65, 0, .35, 1) calc(var(--th-slow, 1) * var(--th-panel-delay, .22s)),
+              opacity calc(var(--th-slow, 1) * .42s) cubic-bezier(.65, 0, .35, 1) calc(var(--th-slow, 1) * var(--th-panel-delay, .22s));
+}
+html.pro.tm-out .pro-topbar { transform: translateY(-110%); opacity: 0; }
+html.pro.tm-out .sidepanel { transform: translateX(-110%); opacity: 0; }
+html.pro.tm-out .pro-legend-panel { transform: translateX(110%); opacity: 0; }
+html.pro.tm-out .pro-statusbar { transform: translateY(110%); opacity: 0; }
+html.pro.tm-out .pro-center { opacity: 0; transform: scale(.985); }
+/* the drawing itself appears only in the crossfade from what flew in (or after the loading state) */
+html.pro.tm-moving #canvas, html.pro.tm-moving #proEmpty, html.pro.tm-moving #radialPanelsContainer, html.pro.tm-moving #panelsContainer,
+html.pro.tm-reload #canvas, html.pro.tm-reload #proEmpty, html.pro.tm-reload #radialPanelsContainer, html.pro.tm-reload #panelsContainer { transition: opacity calc(var(--th-slow, 1) * .28s) ease-in-out; }
+/* (.01, not 0: a layer at 0 is not painted, and painting a large drawing only when it is shown left a blank moment) */
+html.pro.tm-hide-drawing #canvas, html.pro.tm-hide-drawing #proEmpty, html.pro.tm-hide-drawing #radialPanelsContainer, html.pro.tm-hide-drawing #panelsContainer { opacity: .01; }
+/* until the session is ready, the panels show no content: no layer cards or legend appearing one by one */
+html.pro.tm-wait-content .sidepanel > *, html.pro.tm-wait-content .pro-legend-body, html.pro.tm-wait-content .pro-doc, html.pro.tm-wait-content .pro-statusbar > * { visibility: hidden; }
+html.pro.tm-reload .sidepanel > *, html.pro.tm-reload .pro-legend-body, html.pro.tm-reload .pro-doc, html.pro.tm-reload .pro-statusbar > * { transition: opacity calc(var(--th-slow, 1) * .28s) ease-in-out; }
+html.pro.tm-reload.tm-wait-content .sidepanel > *, html.pro.tm-reload.tm-wait-content .pro-legend-body, html.pro.tm-reload.tm-wait-content .pro-doc, html.pro.tm-reload.tm-wait-content .pro-statusbar > * { opacity: 0; }
+
+/* ---------- the one loading state: a ring of light in the middle of the canvas ---------- */
+.tm-loader { position: fixed; left: 0; top: 0; width: 72px; height: 72px; margin: -36px 0 0 -36px; z-index: 61; pointer-events: none; opacity: 0; transform: scale(.9); transition: opacity calc(var(--th-slow, 1) * .3s) ease, transform calc(var(--th-slow, 1) * .3s) ease; }
+html.pro.tm-loading .tm-loader { opacity: 1; transform: none; }
+.tm-loader::before, .tm-loader::after { content: ""; position: absolute; inset: 0; border-radius: 50%; }
+/* the track and, turning on it, an arc of the accent fading along its length (on the compositor:
+   it keeps turning while the session is read) */
+.tm-loader::before { box-shadow: inset 0 0 0 1.5px var(--line, rgba(127, 127, 127, .25)); }
+.tm-loader::after {
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(20, 184, 166, 0) 120deg, var(--accent) 330deg, transparent 331deg);
+  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); mask: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  animation: tm-turn 1.1s linear infinite;
+}
+.tm-loader i { position: absolute; inset: 22px; border-radius: 50%; background: radial-gradient(closest-side, rgba(20, 184, 166, .35), transparent); animation: th-breathe 1.6s ease-in-out infinite; }
+@keyframes tm-turn { to { transform: rotate(360deg); } }
+
+/* reduced motion: one plain crossfade */
+html.pro.tm-reduced .tm-home > *, html.pro.tm-reduced .th-view > *, html.pro.tm-reduced .th-cols, html.pro.tm-reduced .pro-app > *, html.pro.tm-reduced .th-figure { transition: opacity .3s linear !important; }
+html.pro.tm-reduced.tm-away .tm-home .th-top, html.pro.tm-reduced.tm-away .tm-home .th-hero, html.pro.tm-reduced.tm-away .tm-home .th-cols { transform: none; }
+html.pro.tm-reduced.tm-out .pro-topbar, html.pro.tm-reduced.tm-out .sidepanel, html.pro.tm-reduced.tm-out .pro-legend-panel, html.pro.tm-reduced.tm-out .pro-statusbar, html.pro.tm-reduced.tm-out .pro-center { transform: none; }
+@media (prefers-reduced-motion: reduce) { .tm-loader::after, .tm-loader i { animation-duration: 3s; } }
+
+/* ---------- switching between light and dark (js/home.js) ---------- */
+/* on the home page the colours ease together: the theme's colour tokens are registered as colours,
+   so the values themselves are animated at the root and every use follows (no element animating
+   its own copy, out of step with its parent); the pictures crossfade from copies (js/home.js), and
+   nothing stops moving. In the workspace a view transition crossfades the rebuilt drawing. */
+@property --th-bg { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-ink { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-panel { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-panel-solid { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-panel-2 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-line { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-line-strong { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-grid { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-glow { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-accent-ink { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-chip { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-spot { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-muted { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --th-accent { syntax: '<color>'; inherits: true; initial-value: transparent; }
+html.pro.tm-theme-soft { --tm-tt: calc(var(--th-slow, 1) * .45s); --tm-te: cubic-bezier(.7, 0, .3, 1); transition: --th-bg var(--tm-tt) var(--tm-te), --th-ink var(--tm-tt) var(--tm-te), --th-panel var(--tm-tt) var(--tm-te), --th-panel-solid var(--tm-tt) var(--tm-te), --th-panel-2 var(--tm-tt) var(--tm-te), --th-line var(--tm-tt) var(--tm-te), --th-line-strong var(--tm-tt) var(--tm-te), --th-grid var(--tm-tt) var(--tm-te), --th-glow var(--tm-tt) var(--tm-te), --th-accent-ink var(--tm-tt) var(--tm-te), --th-chip var(--tm-tt) var(--tm-te), --th-spot var(--tm-tt) var(--tm-te), --th-muted var(--tm-tt) var(--tm-te), --th-accent var(--tm-tt) var(--tm-te); }
+/* (meanwhile no element runs its own colour transition: it would lag behind the tokens) */
+html.pro.tm-theme-soft .tm-home *:not(.th-plate) { transition: none !important; }
+html.pro.tm-theme-soft .tm-home .th-win img { transition: opacity calc(var(--th-slow, 1) * .45s) ease-in-out !important; }
+html.pro.tm-theme-soft .th-figure::before, html.pro.tm-theme-soft .tm-home .th-plate { transition: opacity calc(var(--th-slow, 1) * .45s) ease-in-out !important; }
+::view-transition-group(root) { animation-duration: .45s; }
+html.tm-theme-fade::view-transition-old(root) { animation: tm-vt-out .45s ease-in-out both; }
+html.tm-theme-fade::view-transition-new(root) { animation: tm-vt-in .45s ease-in-out both; mix-blend-mode: normal; }
+@keyframes tm-vt-out { to { opacity: 0; } }
+@keyframes tm-vt-in { from { opacity: 0; } }
+
+/* ---------- the workspace's Home button and its question ---------- */
+html.pro .pro-home-btn { gap: 7px; }
+html.pro .pro-home-btn .pro-ico { color: var(--accent); }
+html.pro .tm-ask-card { width: min(460px, calc(100vw - 32px)); }
+html.pro .tm-ask-body { padding: 4px 20px 20px; display: grid; gap: 16px; }
+html.pro .tm-ask-body p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+html.pro .tm-ask-body p b { color: var(--text); }
+html.pro .tm-ask-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+html.pro .tm-ask-actions .pro-btn-danger { background: #D93036; color: #fff; border-color: transparent; }
+html.pro .tm-ask-actions .pro-btn-danger:hover { background: #C0272D; }
+html.pro .tm-ask-actions .tm-ask-save { margin-right: auto; }
